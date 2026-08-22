@@ -1,0 +1,396 @@
+import { Pool } from "pg";
+
+export const db = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
+  : null;
+
+export type BingoCardRecord = {
+  card_number: number;
+  rows: number[][];
+};
+
+const columnRanges = [[1, 9], [10, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79], [80, 90]] as const;
+const baseRowColumns = [[0, 1, 2, 3, 4], [3, 4, 5, 6, 7], [0, 1, 2, 7, 8]] as const;
+
+function buildCard(cardNumber: number): BingoCardRecord {
+  const shift = ((cardNumber - 1) * 2) % 9;
+  const rows = Array.from({ length: 3 }, (_, rowIndex) => {
+    const selectedColumns = new Set(baseRowColumns[rowIndex].map((column) => (column + shift) % 9));
+    return Array.from({ length: 9 }, (_, columnIndex) => {
+      if (!selectedColumns.has(columnIndex)) return 0;
+      const [minimum, maximum] = columnRanges[columnIndex];
+      return minimum + (((cardNumber - 1) * 11 + rowIndex * 3 + columnIndex * 7) % (maximum - minimum + 1));
+    });
+  });
+  return { card_number: cardNumber, rows };
+}
+
+export async function initializeDatabase() {
+  if (!db) return;
+  const schemaSql = `
+    CREATE EXTENSION IF NOT EXISTS pgcrypto;
+    CREATE TABLE IF NOT EXISTS users (
+      id BIGSERIAL PRIMARY KEY,
+      telegram_id BIGINT UNIQUE NOT NULL,
+      username TEXT,
+      display_name TEXT NOT NULL,
+      phone TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS games (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      status TEXT NOT NULL DEFAULT 'selecting' CHECK (status IN ('selecting', 'playing', 'finished')),
+      prize_pool NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      called_numbers INTEGER[] NOT NULL DEFAULT '{}',
+      current_number INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS game_cards (
+      id BIGSERIAL PRIMARY KEY,
+      game_id UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      card_number INTEGER NOT NULL,
+      purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (game_id, card_number)
+    );
+    CREATE TABLE IF NOT EXISTS winners (
+      id BIGSERIAL PRIMARY KEY,
+      game_id UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      card_number INTEGER NOT NULL,
+      prize_amount NUMERIC(12, 2) NOT NULL,
+      winning_rows INTEGER[] NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS balances (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      balance NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE balances ADD COLUMN IF NOT EXISTS balance NUMERIC(12, 2) NOT NULL DEFAULT 0;
+    ALTER TABLE balances ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+    ALTER TABLE balances ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS transactions (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      amount NUMERIC(12, 2) NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      external_reference TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS type TEXT;
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS amount NUMERIC(12, 2);
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending';
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS external_reference TEXT;
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id BIGSERIAL PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      max_uses INTEGER,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      expires_at TIMESTAMPTZ,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS amount NUMERIC(12, 2) NOT NULL DEFAULT 0;
+    ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS max_uses INTEGER;
+    ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS used_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+    ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS user_promo_codes (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      promo_code_id BIGINT NOT NULL REFERENCES promo_codes(id) ON DELETE CASCADE,
+      used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (user_id, promo_code_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS referrals (
+      id BIGSERIAL PRIMARY KEY,
+      referrer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      referred_id BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reward_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      completed_at TIMESTAMPTZ,
+      CHECK (referrer_id <> referred_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT,
+      entity_id TEXT,
+      details JSONB NOT NULL DEFAULT '{}'::JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}'::JSONB;
+
+    CREATE INDEX IF NOT EXISTS game_cards_game_id_idx ON game_cards(game_id);
+    CREATE INDEX IF NOT EXISTS game_cards_user_id_idx ON game_cards(user_id);
+    CREATE INDEX IF NOT EXISTS winners_game_id_idx ON winners(game_id);
+    CREATE INDEX IF NOT EXISTS winners_user_id_idx ON winners(user_id);
+    CREATE INDEX IF NOT EXISTS transactions_user_id_created_at_idx ON transactions(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS transactions_status_idx ON transactions(status);
+    CREATE INDEX IF NOT EXISTS transactions_external_reference_idx ON transactions(external_reference);
+    CREATE INDEX IF NOT EXISTS user_promo_codes_user_id_idx ON user_promo_codes(user_id);
+    CREATE INDEX IF NOT EXISTS user_promo_codes_promo_code_id_idx ON user_promo_codes(promo_code_id);
+    CREATE INDEX IF NOT EXISTS referrals_referrer_id_idx ON referrals(referrer_id);
+    CREATE INDEX IF NOT EXISTS referrals_status_idx ON referrals(status);
+    CREATE INDEX IF NOT EXISTS audit_logs_user_id_created_at_idx ON audit_logs(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(entity_type, entity_id);
+    CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs(action);
+    CREATE TABLE IF NOT EXISTS bingo_cards (
+      card_number INTEGER PRIMARY KEY CHECK (card_number BETWEEN 1 AND 200),
+      rows JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    INSERT INTO bingo_cards (card_number, rows)
+    SELECT source.card_number, source.rows
+    FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB)
+    ON CONFLICT (card_number) DO NOTHING;
+    INSERT INTO games (status)
+    SELECT 'selecting'
+    WHERE NOT EXISTS (SELECT 1 FROM games WHERE status IN ('selecting', 'playing'));
+  `;
+  const cardRows = JSON.stringify(Array.from({ length: 200 }, (_, index) => buildCard(index + 1)));
+  for (const statement of schemaSql.split(";").map((sql) => sql.trim()).filter(Boolean)) {
+    await db.query(statement, statement.includes("$1") ? [cardRows] : []);
+  }
+}
+
+export async function verifyDatabaseConnection() {
+  if (!db) return;
+  await db.query("SELECT 1");
+}
+
+export async function registerTelegramUser(input: {
+  telegramId: number;
+  username?: string | null;
+  displayName: string;
+  phone?: string | null;
+}) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const user = await client.query(
+      `INSERT INTO users (telegram_id, username, display_name, phone, updated_at)
+       VALUES ($1, $2, $3, $4, NOW())
+       ON CONFLICT (telegram_id) DO UPDATE
+       SET username = EXCLUDED.username,
+           display_name = EXCLUDED.display_name,
+           phone = EXCLUDED.phone,
+           updated_at = NOW()
+       RETURNING id, telegram_id, username, display_name, phone`,
+      [input.telegramId, input.username ?? null, input.displayName, input.phone],
+    );
+    await client.query(
+      `INSERT INTO balances (user_id, balance)
+       VALUES ($1, 0)
+       ON CONFLICT (user_id) DO NOTHING`,
+      [user.rows[0].id],
+    );
+    await client.query("COMMIT");
+    return user.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function createWithdrawalRequest(telegramId: number, amount: number, account: string, ownerName: string) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const user = await client.query("SELECT id FROM users WHERE telegram_id = $1 FOR UPDATE", [telegramId]);
+    if (!user.rowCount) throw new Error("Telegram user is not registered");
+    const balance = await client.query("SELECT balance FROM balances WHERE user_id = $1 FOR UPDATE", [user.rows[0].id]);
+    if (!balance.rowCount || Number(balance.rows[0].balance) < amount) throw new Error("Insufficient balance");
+    await client.query("UPDATE balances SET balance = balance - $1, updated_at = NOW() WHERE user_id = $2", [amount, user.rows[0].id]);
+    const result = await client.query("INSERT INTO transactions (user_id, type, amount, status, external_reference) VALUES ($1, 'withdraw', $2, 'pending', $3) RETURNING id, amount", [user.rows[0].id, amount, JSON.stringify({ account, ownerName })]);
+    await client.query("COMMIT");
+    return result.rows[0];
+  } catch (error) { await client.query("ROLLBACK"); throw error; }
+  finally { client.release(); }
+}
+
+export async function reviewDepositRequest(transactionId: number, approved: boolean) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const transaction = await client.query(
+      "SELECT id, user_id, amount, status FROM transactions WHERE id = $1 FOR UPDATE",
+      [transactionId],
+    );
+    if (!transaction.rowCount || transaction.rows[0].status !== "pending") throw new Error("Deposit request is no longer pending");
+    const row = transaction.rows[0];
+    if (approved) {
+      await client.query("UPDATE balances SET balance = balance + $1, updated_at = NOW() WHERE user_id = $2", [row.amount, row.user_id]);
+    }
+    await client.query("UPDATE transactions SET status = $1, updated_at = NOW() WHERE id = $2", [approved ? "approved" : "rejected", transactionId]);
+    await client.query("COMMIT");
+    return row;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function createDepositRequest(telegramId: number, amount: number, reference: string) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const result = await db.query(
+    `INSERT INTO transactions (user_id, type, amount, status, external_reference)
+     SELECT id, 'deposit', $2, 'pending', $3
+     FROM users
+     WHERE telegram_id = $1
+     RETURNING id, amount, status, external_reference`,
+    [telegramId, amount, reference],
+  );
+  if (!result.rowCount) throw new Error("Telegram user is not registered");
+  return result.rows[0];
+}
+
+export async function getTelegramProfile(telegramId: number) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const result = await db.query(
+    `SELECT u.id, u.telegram_id, u.username, u.display_name, u.phone,
+            COALESCE(b.balance, 0)::numeric AS balance,
+            COUNT(DISTINCT gc.card_number)::int AS card_count
+     FROM users u
+     LEFT JOIN balances b ON b.user_id = u.id
+     LEFT JOIN game_cards gc ON gc.user_id = u.id
+     WHERE u.telegram_id = $1
+     GROUP BY u.id, b.balance`,
+    [telegramId],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getCardCatalog() {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const result = await db.query<BingoCardRecord>(
+    "SELECT card_number, rows FROM bingo_cards ORDER BY card_number",
+  );
+  return result.rows;
+}
+
+export async function getActiveGame() {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const result = await db.query(
+    `SELECT id, status, prize_pool, called_numbers, current_number
+     FROM games
+     WHERE status IN ('selecting', 'playing')
+     ORDER BY created_at ASC
+     LIMIT 1`,
+  );
+  if (result.rowCount) return result.rows[0];
+  const created = await db.query(
+    "INSERT INTO games (status) VALUES ('selecting') RETURNING id, status, prize_pool, called_numbers, current_number",
+  );
+  return created.rows[0];
+}
+
+export async function persistSelectedCards(gameId: string, userId: number, cardNumbers: number[]) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `DELETE FROM game_cards
+       WHERE game_id = $1 AND user_id = $2
+       AND NOT (card_number = ANY($3::int[]))`,
+      [gameId, userId, cardNumbers],
+    );
+    for (const cardNumber of cardNumbers) {
+      await client.query(
+        `INSERT INTO game_cards (game_id, user_id, card_number)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (game_id, card_number) DO UPDATE SET user_id = EXCLUDED.user_id`,
+        [gameId, userId, cardNumber],
+      );
+    }
+    await client.query(
+      `UPDATE games
+       SET prize_pool = (SELECT COUNT(*) * 10 * 0.8 FROM game_cards WHERE game_id = $1),
+           status = 'playing'
+       WHERE id = $1 AND status = 'selecting'`,
+      [gameId],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function readGameState(gameId: string) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const result = await db.query(
+    `SELECT g.id, g.status, g.prize_pool, g.called_numbers, g.current_number,
+            COUNT(DISTINCT gc.user_id)::int AS player_count
+     FROM games g
+     LEFT JOIN game_cards gc ON gc.game_id = g.id
+     WHERE g.id = $1
+     GROUP BY g.id`,
+    [gameId],
+  );
+  return result.rows[0];
+}
+
+export async function callNextNumber(gameId: string) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const gameResult = await client.query(
+      "SELECT called_numbers FROM games WHERE id = $1 AND status = 'playing' FOR UPDATE",
+      [gameId],
+    );
+    if (!gameResult.rowCount) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const calledNumbers = (gameResult.rows[0].called_numbers ?? []) as number[];
+    const remaining = Array.from({ length: 90 }, (_, index) => index + 1).filter((number) => !calledNumbers.includes(number));
+    if (!remaining.length) {
+      await client.query("UPDATE games SET status = 'finished' WHERE id = $1", [gameId]);
+      await client.query("COMMIT");
+      return null;
+    }
+    const nextNumber = remaining[Math.floor(Math.random() * remaining.length)];
+    const nextCalledNumbers = [...calledNumbers, nextNumber];
+    await client.query(
+      "UPDATE games SET called_numbers = $1, current_number = $2 WHERE id = $3",
+      [nextCalledNumbers, nextNumber, gameId],
+    );
+    await client.query("COMMIT");
+    return nextNumber;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
