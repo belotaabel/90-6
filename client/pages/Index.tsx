@@ -26,11 +26,17 @@ export default function Index() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState("ካርዶች እየተጫኑ ነው...");
-  const initData = window.Telegram?.WebApp?.initData;
+  const initData = window.Telegram?.WebApp?.initData
+    || new URLSearchParams(window.location.hash.replace(/^#/, "")).get("tgWebAppData")
+    || new URLSearchParams(window.location.search).get("tgWebAppData")
+    || "";
 
   useEffect(() => { window.Telegram?.WebApp?.ready?.();
     if (!initData) { setNotice("ጨዋታውን ለመጫወት Telegram ውስጥ ይክፈቱ።"); return; }
-    fetch("/api/me", { headers: { "x-telegram-init-data": initData } }).then(async (r) => { if (!r.ok) throw new Error("Telegram authentication failed"); setUser(await r.json()); }).catch((e) => setNotice(e.message));
+    fetch("/api/me", { headers: { "x-telegram-init-data": initData } }).then(async (r) => {
+      if (!r.ok) throw new Error(r.status === 401 ? "Telegram authentication አልተረጋገጠም።" : "Telegram authentication ላይ ስህተት ተፈጥሯል።");
+      setUser(await r.json());
+    }).catch((e) => setNotice(e.message));
   }, [initData]);
   useEffect(() => { fetch("/api/game/cards").then(async (r) => { if (!r.ok) throw new Error("Card catalog unavailable"); setCards(await r.json()); setNotice(""); }).catch((e) => setNotice(e.message)); }, []);
   useEffect(() => { if (countdown === null || countdown <= 0) return; const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000); return () => window.clearTimeout(timer); }, [countdown]);
