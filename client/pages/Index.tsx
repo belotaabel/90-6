@@ -58,13 +58,13 @@ function CardView({
         <b>#{card.card_number}</b>
       </header>
       <div className="ticket-grid">
-        {card.rows.flatMap((row, ri) =>
-          row.map((n, ci) => (
+        {card.rows.flatMap((row, rowIndex) =>
+          row.filter((number): number is number => number !== null && number !== 0).slice(0, 5).map((number, columnIndex) => (
             <span
-              key={`${ri}-${ci}`}
-              className={`${n === null || n === 0 ? "blank" : ""} ${n && called.has(n) ? "marked" : ""}`}
+              key={`${rowIndex}-${columnIndex}`}
+              className={called.has(number) ? "marked" : ""}
             >
-              {n || ""}
+              {number}
             </span>
           )),
         )}
