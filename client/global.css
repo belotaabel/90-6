@@ -63,6 +63,8 @@ button:focus-visible { outline: 2px solid #7df4ff; outline-offset: 3px; }
 .ticket-cell.marked { background: linear-gradient(#52f1ff, #1268e9); box-shadow: 0 0 13px #1adfff; }
 
 .notice { position: fixed; z-index: 10; bottom: 104px; left: 50%; width: max-content; max-width: calc(100% - 30px); transform: translateX(-50%); padding: 10px 14px; border: 1px solid #65e8ff; border-radius: 12px; background: #0c164ee8; box-shadow: 0 0 20px #1b74d8; font-family: "Noto Sans Ethiopic", sans-serif; font-size: 13px; }
+.start-button { display: block; width: min(100%, 420px); margin: 26px auto 0; padding: 15px 22px; border: 1px solid #70efff; border-radius: 16px; background: linear-gradient(135deg, #13dff5, #5165ff 55%, #c238ef); box-shadow: 0 0 22px rgba(48, 187, 255, .55), inset 0 1px rgba(255,255,255,.65); color: #071130; font-family: "Noto Sans Ethiopic", sans-serif; font-size: 17px; font-weight: 800; }
+.start-button:disabled { cursor: not-allowed; opacity: .58; filter: saturate(.65); }
 .bottom-nav { position: fixed; z-index: 5; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; gap: min(7vw, 54px); min-height: 100px; padding: 13px 24px 20px; background: #06082a; box-shadow: 0 -10px 30px #101a60; }
 .bottom-nav button { display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 145px; height: 59px; border: 1px solid #216dff; border-radius: 30px; background: #080d38; box-shadow: 0 0 12px #1559ff; font-size: 19px; }
 .bottom-nav .lobby { border-color: #b326ed; box-shadow: 0 0 13px #b326ed; }
