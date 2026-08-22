@@ -62,7 +62,7 @@ export function registerGameSockets(io: Server) {
             return;
           }
           const cards = Array.isArray(cardNumbers)
-            ? [...new Set(cardNumbers.map(Number))].filter((card) => Number.isInteger(card) && card >= 1 && card <= 200).slice(0, 2)
+            ? [...new Set(cardNumbers.map(Number))].filter((card) => Number.isInteger(card) && card >= 1 && card <= 400).slice(0, 2)
             : [];
           if (!cards.length) {
             socket.emit("game:error", { message: "Select at least one bingo card before joining." });

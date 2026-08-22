@@ -154,10 +154,12 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(entity_type, entity_id);
     CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs(action);
     CREATE TABLE IF NOT EXISTS bingo_cards (
-      card_number INTEGER PRIMARY KEY CHECK (card_number BETWEEN 1 AND 200),
+      card_number INTEGER PRIMARY KEY CHECK (card_number BETWEEN 1 AND 400),
       rows JSONB NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_card_number_check;
+    ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_card_number_check CHECK (card_number BETWEEN 1 AND 400);
     INSERT INTO bingo_cards (card_number, rows)
     SELECT source.card_number, source.rows
     FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB)
@@ -166,7 +168,7 @@ export async function initializeDatabase() {
     SELECT 'selecting'
     WHERE NOT EXISTS (SELECT 1 FROM games WHERE status IN ('selecting', 'playing'));
   `;
-  const cardRows = JSON.stringify(Array.from({ length: 200 }, (_, index) => buildCard(index + 1)));
+  const cardRows = JSON.stringify(Array.from({ length: 400 }, (_, index) => buildCard(index + 1)));
   for (const statement of schemaSql.split(";").map((sql) => sql.trim()).filter(Boolean)) {
     await db.query(statement, statement.includes("$1") ? [cardRows] : []);
   }

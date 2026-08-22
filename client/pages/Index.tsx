@@ -42,7 +42,7 @@ export default function Index() {
     socket.on("game:state", (state: GameState) => { setGame(state); setCalled(new Set(state.calledNumbers)); setCurrentBall(state.currentBall); });
     return () => { socket.emit("game:leave"); socket.disconnect(); };
   }, [playing, user, selected]);
-  const visibleCards = useMemo(() => cards.slice(0, 40), [cards]);
+  const visibleCards = useMemo(() => cards.slice(0, 400), [cards]);
   const toggle = (id: number) => setSelected((old) => old.includes(id) ? old.filter((x) => x !== id) : old.length < 2 ? [...old, id] : old);
   const start = () => { if (!user) return setNotice("Telegram authentication is required."); if (!selected.length) return setNotice("ቢያንስ አንድ ካርድ ይምረጡ።"); setCountdown(5); setNotice("ጨዋታው ይጀምራል..."); };
   const winner = selected.find((id) => { const card = cards.find((c) => c.card_number === id); return card?.rows.some((row) => row.filter((n): n is number => !!n).every((n) => called.has(n))); });
