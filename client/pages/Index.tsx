@@ -1,19 +1,77 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Bell, Home, MoreVertical, Star, Users, Wallet } from "lucide-react";
+import {
+  ArrowLeft,
+  Bell,
+  Home,
+  MoreVertical,
+  Star,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { io } from "socket.io-client";
 
 type Cell = number | null;
 type Card = { card_number: number; rows: Cell[][] };
-type User = { id: number; telegram_id: string | number; username: string | null; display_name: string; balance: number | string };
-type GameState = { calledNumbers: number[]; currentBall: number | null; playerCount: number; prizeAmount: number; status: string };
-declare global { interface Window { Telegram?: { WebApp?: { initData?: string; ready?: () => void } } } }
+type User = {
+  id: number;
+  telegram_id: string | number;
+  username: string | null;
+  display_name: string;
+  balance: number | string;
+};
+type GameState = {
+  calledNumbers: number[];
+  currentBall: number | null;
+  playerCount: number;
+  prizeAmount: number;
+  status: string;
+};
+declare global {
+  interface Window {
+    Telegram?: { WebApp?: { initData?: string; ready?: () => void } };
+  }
+}
 
-function CardView({ card, selected, called, onClick }: { card: Card; selected: boolean; called: Set<number>; onClick: () => void }) {
-  return <article className={`ticket-card ${selected ? "selected" : ""}`} onClick={onClick} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onClick(); }}>
-    <header className="ticket-title"><span>✦ 90 BINGO</span><b>#{card.card_number}</b></header>
-    <div className="ticket-grid">{card.rows.flatMap((row, ri) => row.map((n, ci) => <span key={`${ri}-${ci}`} className={`${n === null || n === 0 ? "blank" : ""} ${n && called.has(n) ? "marked" : ""}`}>{n || ""}</span>))}</div>
-    {selected && <small>✓ የተመረጠ</small>}
-  </article>;
+function CardView({
+  card,
+  selected,
+  called,
+  onClick,
+}: {
+  card: Card;
+  selected: boolean;
+  called: Set<number>;
+  onClick: () => void;
+}) {
+  return (
+    <article
+      className={`ticket-card ${selected ? "selected" : ""}`}
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onClick();
+      }}
+    >
+      <header className="ticket-title">
+        <span>✦ 90 BINGO</span>
+        <b>#{card.card_number}</b>
+      </header>
+      <div className="ticket-grid">
+        {card.rows.flatMap((row, ri) =>
+          row.map((n, ci) => (
+            <span
+              key={`${ri}-${ci}`}
+              className={`${n === null || n === 0 ? "blank" : ""} ${n && called.has(n) ? "marked" : ""}`}
+            >
+              {n || ""}
+            </span>
+          )),
+        )}
+      </div>
+      {selected && <small>✓ የተመረጠ</small>}
+    </article>
+  );
 }
 
 export default function Index() {
@@ -27,33 +85,318 @@ export default function Index() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState("ካርዶች እየተጫኑ ነው...");
-  const initData = window.Telegram?.WebApp?.initData
-    || new URLSearchParams(window.location.hash.replace(/^#/, "")).get("tgWebAppData")
-    || new URLSearchParams(window.location.search).get("tgWebAppData")
-    || "";
+  const [panel, setPanel] = useState<"profile" | "wallet" | null>(null);
+  const initData =
+    window.Telegram?.WebApp?.initData ||
+    new URLSearchParams(window.location.hash.replace(/^#/, "")).get(
+      "tgWebAppData",
+    ) ||
+    new URLSearchParams(window.location.search).get("tgWebAppData") ||
+    "";
 
-  useEffect(() => { window.Telegram?.WebApp?.ready?.();
-    if (!initData) { setNotice("ጨዋታውን ለመጫወት Telegram ውስጥ ይክፈቱ።"); return; }
-    fetch("/api/me", { headers: { "x-telegram-init-data": initData } }).then(async (r) => {
-      if (!r.ok) throw new Error(r.status === 401 ? "Telegram authentication አልተረጋገጠም።" : "Telegram authentication ላይ ስህተት ተፈጥሯል።");
-      setUser(await r.json());
-    }).catch((e) => setNotice(e.message));
+  useEffect(() => {
+    window.Telegram?.WebApp?.ready?.();
+    if (!initData) {
+      setNotice("ጨዋታውን ለመጫወት Telegram ውስጥ ይክፈቱ።");
+      return;
+    }
+    fetch("/api/me", { headers: { "x-telegram-init-data": initData } })
+      .then(async (r) => {
+        if (!r.ok)
+          throw new Error(
+            r.status === 401
+              ? "Telegram authentication አልተረጋገጠም።"
+              : "Telegram authentication ላይ ስህተት ተፈጥሯል።",
+          );
+        setUser(await r.json());
+      })
+      .catch((e) => setNotice(e.message));
   }, [initData]);
-  useEffect(() => { fetch("/api/game/cards").then(async (r) => { if (!r.ok) throw new Error("Card catalog unavailable"); setCards(await r.json()); setNotice(""); }).catch((e) => setNotice(e.message)); }, []);
-  useEffect(() => { if (countdown === null || countdown <= 0) return; const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000); return () => window.clearTimeout(timer); }, [countdown]);
-  useEffect(() => { if (countdown === 0) { if (selected.length) { setPlaying(true); setCountdown(null); } else { setCountdown(20); setNotice("ቢያንስ አንድ ካርድ ይምረጡ።"); } } }, [countdown, selected.length]);
-  useEffect(() => { if (!playing || !user) return; const socket = io({ transports: ["polling", "websocket"], upgrade: false });
-    socket.on("connect", () => { setNotice(""); socket.emit("game:join", { playerId: user.id, cardNumbers: selected }); });
+  useEffect(() => {
+    fetch("/api/game/cards")
+      .then(async (r) => {
+        if (!r.ok) throw new Error("Card catalog unavailable");
+        setCards(await r.json());
+        setNotice("");
+      })
+      .catch((e) => setNotice(e.message));
+  }, []);
+  useEffect(() => {
+    if (countdown === null || countdown <= 0) return;
+    const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [countdown]);
+  useEffect(() => {
+    if (countdown === 0) {
+      if (selected.length) {
+        setPlaying(true);
+        setCountdown(null);
+      } else {
+        setCountdown(20);
+        setNotice("ቢያንስ አንድ ካርድ ይምረጡ።");
+      }
+    }
+  }, [countdown, selected.length]);
+  useEffect(() => {
+    if (!playing || !user) return;
+    const socket = io({ transports: ["polling", "websocket"], upgrade: false });
+    socket.on("connect", () => {
+      setNotice("");
+      socket.emit("game:join", { playerId: user.id, cardNumbers: selected });
+    });
     socket.on("connect_error", () => setNotice("የጨዋታ ሰርቨር አይገናኝም።"));
-    socket.on("game:error", (e: { message?: string }) => setNotice(e.message || "ወደ ጨዋታው መግባት አልተቻለም።"));
-    socket.on("game:state", (state: GameState) => { setGame(state); setCalled(new Set(state.calledNumbers)); setCurrentBall(state.currentBall); });
-    return () => { socket.emit("game:leave"); socket.disconnect(); };
+    socket.on("game:error", (e: { message?: string }) =>
+      setNotice(e.message || "ወደ ጨዋታው መግባት አልተቻለም።"),
+    );
+    socket.on("game:state", (state: GameState) => {
+      setGame(state);
+      setCalled(new Set(state.calledNumbers));
+      setCurrentBall(state.currentBall);
+    });
+    return () => {
+      socket.emit("game:leave");
+      socket.disconnect();
+    };
   }, [playing, user, selected]);
-  const cardIdentifiers = useMemo(() => Array.from({ length: 400 }, (_, index) => index + 1), []);
-  const toggle = (id: number) => setSelected((old) => old.includes(id) ? old.filter((x) => x !== id) : old.length < 2 ? [...old, id] : old);
-  const start = () => { if (!user) return setNotice("Telegram authentication is required."); if (!selected.length) return setNotice("ቢያንስ አንድ ካርድ ይምረጡ።"); setCountdown(5); setNotice("ጨዋታው ይጀምራል..."); };
-  const winner = selected.find((id) => { const card = cards.find((c) => c.card_number === id); return card?.rows.some((row) => row.filter((n): n is number => !!n).every((n) => called.has(n))); });
-  if (screen === "landing") return <main className="app-shell landing-shell"><div className="landing-glow landing-glow-one" /><div className="landing-glow landing-glow-two" /><section className="landing-content"><span className="landing-kicker">WELCOME TO</span><h2><span>NEON</span> <strong>90</strong><br /><em>BINGO</em></h2><p>የ90 ቢንጎ ጨዋታን በአዲስ እና አስደሳች መንገድ ይጫወቱ።</p><div className="landing-highlights"><span>400 ካርዶች</span><i /> <span>እስከ 2 ካርዶች</span><i /> <span>90 ቁጥሮች</span></div></section><button className="landing-start" onClick={() => { setScreen("selection"); setCountdown(20); setNotice("ካርድዎን ይምረጡ። ጨዋታው በ20 ሰከንድ ይጀምራል።"); }}>ጨዋታ ጀምር <b>→</b></button><small className="landing-note">ካርድዎን ለመምረጥ ይቀጥሉ</small></main>;
-  if (playing) return <main className="app-shell"><header className="topbar"><button className="icon-button" onClick={() => setPlaying(false)} aria-label="Back"><ArrowLeft /></button><h1 className="brand"><span>NEON</span> <strong>90</strong> <em>BINGO</em></h1></header><section className="stats-row"><div className="stat purple"><Users /><span><small>ተጫዋቾች</small><b>{game?.playerCount ?? 0}/200</b></span></div><div className="stat blue"><Wallet /><span><small>የሽልማት ፈንድ</small><b>{game?.prizeAmount ?? 0} ብር</b></span></div><div className="stat gold"><Star /><span><small>የተጠሩ</small><b>{called.size}/90</b></span></div></section><section className="draw"><p>የአሁኑ ቁጥር</p><div className="orb">{currentBall ?? "—"}</div></section><section className="number-board">{Array.from({ length: 90 }, (_, i) => i + 1).map((n) => <button key={n} className={called.has(n) ? "active" : ""}>{n}</button>)}</section><section className="tickets">{selected.map((id) => { const card = cards.find((c) => c.card_number === id); return card && <CardView key={id} card={card} selected called={called} onClick={() => undefined} />; })}</section>{winner && <div className="notice" role="status">እንኳን ደስ አለዎት! ካርድ #{winner} አሸንፏል።</div>}</main>;
-  return <main className="app-shell"><header className="topbar"><button className="icon-button" onClick={() => history.back()} aria-label="Back"><ArrowLeft /></button><h1 className="brand"><span>NEON</span> <strong>90</strong> <em>BINGO</em></h1><div className="top-actions"><button onClick={() => setNotice("ማሳወቂያ የለም።")} aria-label="Notifications"><Bell /></button><button aria-label="More"><MoreVertical /></button></div></header><section className="stats-row"><div className="stat purple"><Users /><span><small>ተጫዋቾች</small><b>{game?.playerCount ?? 0}/200</b></span></div><div className="stat blue"><Wallet /><span><small>ቀሪ ሂሳብ</small><b>{user?.balance ?? 0} ብር</b></span></div><div className="stat gold"><Star /><span><small>የተመረጡ ካርዶች</small><b>{selected.length}/2</b></span></div></section><div className="selection-countdown" aria-live="polite"><span>ጨዋታው ይጀምራል</span><b>{countdown ?? 20}</b><small>ሰከንድ</small></div><section className="number-grid" aria-label="Card identifiers">{cardIdentifiers.map((id) => <button key={id} className={selected.includes(id) ? "active" : ""} onClick={() => toggle(id)} aria-pressed={selected.includes(id)}>{id}</button>)}</section><section className="selected-previews" aria-label="Selected card previews"><h2>የተመረጡ ካርዶች <span>{selected.length}/2</span></h2><div className="tickets">{selected.map((id) => { const card = cards.find((item) => item.card_number === id); return card && <CardView key={id} card={card} selected called={called} onClick={() => toggle(id)} />; })}</div></section>{notice && <div className="notice" role="status">{notice}</div>}<button className="start-button" disabled={!selected.length || countdown !== null} onClick={start}>{countdown !== null ? `ይጀምራል ${countdown}` : "ጨዋታ ጀምር"}</button><nav className="bottom-nav"><button onClick={() => setNotice("ወደ መነሻ ገጽ ተመልሰዋል።")}><Home /><span>Home</span></button><button className="home"><Home /></button><button onClick={() => setNotice("መገለጫ እና wallet በቅርቡ ይከፈታሉ።")}><Wallet /><span>Wallet</span></button></nav></main>;
+  const cardIdentifiers = useMemo(
+    () => Array.from({ length: 400 }, (_, index) => index + 1),
+    [],
+  );
+  const toggle = (id: number) =>
+    setSelected((old) =>
+      old.includes(id)
+        ? old.filter((x) => x !== id)
+        : old.length < 2
+          ? [...old, id]
+          : old,
+    );
+  const start = () => {
+    if (!user) return setNotice("Telegram authentication is required.");
+    if (!selected.length) return setNotice("ቢያንስ አንድ ካርድ ይምረጡ።");
+    setCountdown(5);
+    setNotice("ጨዋታው ይጀምራል...");
+  };
+  const winner = selected.find((id) => {
+    const card = cards.find((c) => c.card_number === id);
+    return card?.rows.some((row) =>
+      row.filter((n): n is number => !!n).every((n) => called.has(n)),
+    );
+  });
+  if (screen === "landing")
+    return (
+      <main className="app-shell landing-shell">
+        <div className="landing-glow landing-glow-one" />
+        <div className="landing-glow landing-glow-two" />
+        <section className="landing-content">
+          <span className="landing-kicker">WELCOME TO</span>
+          <h2>
+            <span>NEON</span> <strong>90</strong>
+            <br />
+            <em>BINGO</em>
+          </h2>
+          <p>የ90 ቢንጎ ጨዋታን በአዲስ እና አስደሳች መንገድ ይጫወቱ።</p>
+          <div className="landing-highlights">
+            <span>400 ካርዶች</span>
+            <i /> <span>እስከ 2 ካርዶች</span>
+            <i /> <span>90 ቁጥሮች</span>
+          </div>
+        </section>
+        <button
+          className="landing-start"
+          onClick={() => {
+            setScreen("selection");
+            setCountdown(20);
+            setNotice("ካርድዎን ይምረጡ። ጨዋታው በ20 ሰከንድ ይጀምራል።");
+          }}
+        >
+          ጨዋታ ጀምር <b>→</b>
+        </button>
+        <small className="landing-note">ካርድዎን ለመምረጥ ይቀጥሉ</small>
+      </main>
+    );
+  if (playing)
+    return (
+      <main className="app-shell">
+        <header className="topbar">
+          <button
+            className="icon-button"
+            onClick={() => setPlaying(false)}
+            aria-label="Back"
+          >
+            <ArrowLeft />
+          </button>
+          <h1 className="brand">
+            <span>NEON</span> <strong>90</strong> <em>BINGO</em>
+          </h1>
+        </header>
+        <section className="stats-row">
+          <div className="stat purple">
+            <Users />
+            <span>
+              <small>ተጫዋቾች</small>
+              <b>{game?.playerCount ?? 0}/200</b>
+            </span>
+          </div>
+          <div className="stat blue">
+            <Wallet />
+            <span>
+              <small>የሽልማት ፈንድ</small>
+              <b>{game?.prizeAmount ?? 0} ብር</b>
+            </span>
+          </div>
+          <div className="stat gold">
+            <Star />
+            <span>
+              <small>የተጠሩ</small>
+              <b>{called.size}/90</b>
+            </span>
+          </div>
+        </section>
+        <section className="draw">
+          <p>የአሁኑ ቁጥር</p>
+          <div className="orb">{currentBall ?? "—"}</div>
+        </section>
+        <section className="number-board">
+          {Array.from({ length: 90 }, (_, i) => i + 1).map((n) => (
+            <button key={n} className={called.has(n) ? "active" : ""}>
+              {n}
+            </button>
+          ))}
+        </section>
+        <section className="tickets">
+          {selected.map((id) => {
+            const card = cards.find((c) => c.card_number === id);
+            return (
+              card && (
+                <CardView
+                  key={id}
+                  card={card}
+                  selected
+                  called={called}
+                  onClick={() => undefined}
+                />
+              )
+            );
+          })}
+        </section>
+        {winner && <div className="winner-modal" role="dialog" aria-modal="true" aria-label="Winner"><div className="winner-card"><span className="winner-kicker">NEON 90 BINGO</span><h2>እንኳን ደስ አለዎት!</h2><p>ካርድ #{winner} አሸንፏል።</p><button className="start-button" onClick={() => setPlaying(false)}>ወደ ካርዶች ተመለስ</button></div></div>}
+        {panel && <aside className="account-panel" role="dialog" aria-label={panel === "profile" ? "Profile" : "Wallet"}><button className="icon-button" onClick={() => setPanel(null)} aria-label="Close"><ArrowLeft /></button><h2>{panel === "profile" ? "መገለጫ" : "Wallet"}</h2>{panel === "profile" ? <p>{user?.display_name || "Telegram player"}</p> : <p>ቀሪ ሂሳብ: <strong>{user?.balance ?? 0} ብር</strong></p>}</aside>}
+      </main>
+    );
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <button
+          className="icon-button"
+          onClick={() => history.back()}
+          aria-label="Back"
+        >
+          <ArrowLeft />
+        </button>
+        <h1 className="brand">
+          <span>NEON</span> <strong>90</strong> <em>BINGO</em>
+        </h1>
+        <div className="top-actions">
+          <button
+            onClick={() => setNotice("ማሳወቂያ የለም።")}
+            aria-label="Notifications"
+          >
+            <Bell />
+          </button>
+          <button aria-label="More" onClick={() => setPanel("profile")}>
+            <MoreVertical />
+          </button>
+        </div>
+      </header>
+      <section className="stats-row">
+        <div className="stat purple">
+          <Users />
+          <span>
+            <small>ተጫዋቾች</small>
+            <b>{game?.playerCount ?? 0}/200</b>
+          </span>
+        </div>
+        <div className="stat blue">
+          <Wallet />
+          <span>
+            <small>ቀሪ ሂሳብ</small>
+            <b>{user?.balance ?? 0} ብር</b>
+          </span>
+        </div>
+        <div className="stat gold">
+          <Star />
+          <span>
+            <small>የተመረጡ ካርዶች</small>
+            <b>{selected.length}/2</b>
+          </span>
+        </div>
+      </section>
+      <div className="selection-countdown" aria-live="polite">
+        <span>ጨዋታው ይጀምራል</span>
+        <b>{countdown ?? 20}</b>
+        <small>ሰከንድ</small>
+      </div>
+      <section className="number-grid" aria-label="Card identifiers">
+        {cardIdentifiers.map((id) => (
+          <button
+            key={id}
+            className={selected.includes(id) ? "active" : ""}
+            onClick={() => toggle(id)}
+            aria-pressed={selected.includes(id)}
+          >
+            {id}
+          </button>
+        ))}
+      </section>
+      <section
+        className="selected-previews"
+        aria-label="Selected card previews"
+      >
+        <h2>
+          የተመረጡ ካርዶች <span>{selected.length}/2</span>
+        </h2>
+        <div className="tickets">
+          {selected.map((id) => {
+            const card = cards.find((item) => item.card_number === id);
+            return (
+              card && (
+                <CardView
+                  key={id}
+                  card={card}
+                  selected
+                  called={called}
+                  onClick={() => toggle(id)}
+                />
+              )
+            );
+          })}
+        </div>
+      </section>
+      {notice && (
+        <div className="notice" role="status">
+          {notice}
+        </div>
+      )}
+      <button
+        className="start-button"
+        disabled={!selected.length || countdown !== null}
+        onClick={start}
+      >
+        {countdown !== null ? `ይጀምራል ${countdown}` : "ጨዋታ ጀምር"}
+      </button>
+      <nav className="bottom-nav">
+        <button onClick={() => setNotice("ወደ መነሻ ገጽ ተመልሰዋል።")}>
+          <Home />
+          <span>Home</span>
+        </button>
+        <button className="home">
+          <Home />
+        </button>
+        <button onClick={() => setPanel("wallet")}>
+          <Wallet />
+          <span>Wallet</span>
+        </button>
+      </nav>
+    </main>
+  );
 }
