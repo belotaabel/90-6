@@ -176,12 +176,29 @@ export default function Index() {
     setCountdown(5);
     setNotice("ጨዋታው ይጀምራል...");
   };
-  const winner = selected.find((id) => {
-    const card = cards.find((c) => c.card_number === id);
-    return card?.rows.some((row) =>
-      row.filter((n): n is number => !!n).every((n) => called.has(n)),
-    );
-  });
+  const winnerCardId = selected.find((id) => {
+    const card = cards.find((item) => item.card_number === id);
+    return (
+      card?.rows.filter((row) =>
+        row
+          .filter((cell): cell is number => cell !== null && cell !== 0)
+          .every((cell) => called.has(cell)),
+      ).length ?? 0
+    ) >= 2;
+  }) ?? null;
+  const winner = winnerCardId !== null;
+  const winningRows =
+    winnerCardId === null
+      ? []
+      : (cards.find((item) => item.card_number === winnerCardId)?.rows ?? [])
+          .map((row, index) =>
+            row
+              .filter((cell): cell is number => cell !== null && cell !== 0)
+              .every((cell) => called.has(cell))
+              ? index + 1
+              : null,
+          )
+          .filter((row): row is number => row !== null);
   if (screen === "landing")
     return (
       <main className="app-shell landing-shell">
@@ -279,7 +296,27 @@ export default function Index() {
             );
           })}
         </section>
-        {winner && <div className="winner-modal" role="dialog" aria-modal="true" aria-label="Winner"><div className="winner-card"><span className="winner-kicker">NEON 90 BINGO</span><h2>እንኳን ደስ አለዎት!</h2><p>ካርድ #{winner} አሸንፏል።</p><button className="start-button" onClick={() => setPlaying(false)}>ወደ ካርዶች ተመለስ</button></div></div>}
+        {winner && (
+          <>
+            <div className="confetti" aria-label="Winner celebration">
+              {Array.from({ length: 28 }, (_, index) => (
+                <i key={index} style={{ left: `${(index * 37) % 100}%`, animationDelay: `${-(index % 9) / 3}s` }} />
+              ))}
+            </div>
+            <div className="winner-modal" role="status">
+              <div className="winner-badge">BINGO!</div>
+              <h2>አሸናፊ ተገኝቷል</h2>
+              <div className="winner-prize">{game?.prizeAmount ?? 0} ብር</div>
+              <p>የአሸናፊው ስም: <b>{user?.display_name}</b></p>
+              <p>የካርድ ቁጥር: <b>{winnerCardId}</b></p>
+              <p>የተዘጉ መስመሮች: <b>{winningRows.join(", ")}</b></p>
+              <div className="winner-card-preview">
+                {cards.find((item) => item.card_number === winnerCardId) && <CardView card={cards.find((item) => item.card_number === winnerCardId)!} selected called={called} onClick={() => undefined} />}
+              </div>
+              <small>አዲስ ጨዋታ በቅርቡ ይጀምራል...</small>
+            </div>
+          </>
+        )}
         {panel && <aside className="account-panel" role="dialog" aria-label={panel === "profile" ? "Profile" : "Wallet"}><button className="icon-button" onClick={() => setPanel(null)} aria-label="Close"><ArrowLeft /></button><h2>{panel === "profile" ? "መገለጫ" : "Wallet"}</h2>{panel === "profile" ? <p>{user?.display_name || "Telegram player"}</p> : <p>ቀሪ ሂሳብ: <strong>{user?.balance ?? 0} ብር</strong></p>}</aside>}
       </main>
     );
