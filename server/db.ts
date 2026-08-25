@@ -158,7 +158,7 @@ export async function initializeDatabase() {
     INSERT INTO bingo_cards (card_number, rows)
     SELECT source.card_number, source.rows
     FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB)
-    ON CONFLICT (card_number) DO UPDATE SET rows = EXCLUDED.rows;
+    ON CONFLICT (card_number) DO NOTHING;
     INSERT INTO games (status)
     SELECT 'selecting'
     WHERE NOT EXISTS (SELECT 1 FROM games WHERE status IN ('selecting', 'playing'));
