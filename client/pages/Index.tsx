@@ -19,6 +19,7 @@ type User = {
   display_name: string;
   balance: number | string;
 };
+type GameType = "90" | "75";
 type GameState = {
   calledNumbers: number[];
   currentBall: number | null;
@@ -37,11 +38,13 @@ function CardView({
   selected,
   called,
   onClick,
+  gameType = "90",
 }: {
   card: Card;
   selected: boolean;
   called: Set<number>;
   onClick: () => void;
+  gameType?: GameType;
 }) {
   return (
     <article
@@ -54,7 +57,7 @@ function CardView({
       }}
     >
       <header className="ticket-title">
-        <span>✦ 90 BINGO</span>
+        <span>✦ {gameType} BINGO</span>
         <b>#{card.card_number}</b>
       </header>
       <div className="ticket-grid">
@@ -76,6 +79,7 @@ function CardView({
 
 export default function Index() {
   const [screen, setScreen] = useState<"landing" | "selection">("landing");
+  const [gameType, setGameType] = useState<GameType>("90");
   const [user, setUser] = useState<User | null>(null);
   const [cards, setCards] = useState<Card[]>([]);
   const [selected, setSelected] = useState<number[]>(() => {
@@ -123,14 +127,14 @@ export default function Index() {
       .catch((e) => setNotice(e.message));
   }, [initData]);
   useEffect(() => {
-    fetch("/api/game/cards")
+    fetch(`/api/game/cards?mode=${gameType}`)
       .then(async (r) => {
         if (!r.ok) throw new Error("Card catalog unavailable");
         setCards(await r.json());
         setNotice("");
       })
       .catch((e) => setNotice(e.message));
-  }, []);
+  }, [gameType]);
   useEffect(() => {
     if (countdown === null || countdown <= 0) return;
     const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
@@ -152,7 +156,7 @@ export default function Index() {
     const socket = io({ transports: ["polling", "websocket"], upgrade: false });
     socket.on("connect", () => {
       setNotice("");
-      socket.emit("game:join", { playerId: user.id, cardNumbers: selected });
+      socket.emit("game:join", { playerId: user.id, cardNumbers: selected, gameType });
     });
     socket.on("connect_error", () => setNotice("የጨዋታ ሰርቨር አይገናኝም።"));
     socket.on("game:error", (e: { message?: string }) =>
@@ -167,7 +171,7 @@ export default function Index() {
       socket.emit("game:leave");
       socket.disconnect();
     };
-  }, [playing, user, selected]);
+  }, [playing, user, selected, gameType]);
   const cardIdentifiers = useMemo(
     () => Array.from({ length: 400 }, (_, index) => index + 1),
     [],
@@ -222,11 +226,12 @@ export default function Index() {
             <br />
             <em>BINGO</em>
           </h2>
-          <p>የ90 ቢንጎ ጨዋታን በአዲስ እና አስደሳች መንገድ ይጫወቱ።</p>
+          <p>{gameType === "90" ? "የ90" : "የ75"} ቢንጎ ጨዋታን ይጫወቱ።</p>
+          <div className="mode-choice"><button onClick={() => setGameType("90")} className={gameType === "90" ? "active" : ""}>90 Bingo</button><button onClick={() => setGameType("75")} className={gameType === "75" ? "active" : ""}>75 Bingo</button></div>
           <div className="landing-highlights">
             <span>400 ካርዶች</span>
             <i /> <span>እስከ 2 ካርዶች</span>
-            <i /> <span>90 ቁጥሮች</span>
+            <i /> <span>{gameType} ቁጥሮች</span>
           </div>
         </section>
         <button
@@ -276,7 +281,7 @@ export default function Index() {
             <Star />
             <span>
               <small>የተጠሩ</small>
-              <b>{called.size}/90</b>
+              <b>{called.size}/{gameType === "75" ? 75 : 90}</b>
             </span>
           </div>
         </section>
@@ -285,7 +290,7 @@ export default function Index() {
           <div className="orb">{currentBall ?? "—"}</div>
         </section>
         <section className="number-board">
-          {Array.from({ length: 90 }, (_, i) => i + 1).map((n) => (
+          {Array.from({ length: gameType === "75" ? 75 : 90 }, (_, i) => i + 1).map((n) => (
             <button key={n} className={called.has(n) ? "active" : ""}>
               {n}
             </button>
@@ -302,6 +307,7 @@ export default function Index() {
                   selected
                   called={called}
                   onClick={() => undefined}
+                  gameType={gameType}
                 />
               )
             );
@@ -415,6 +421,7 @@ export default function Index() {
                   selected
                   called={called}
                   onClick={() => toggle(id)}
+                  gameType={gameType}
                 />
               )
             );

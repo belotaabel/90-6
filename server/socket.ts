@@ -59,9 +59,11 @@ export function registerGameSockets(io: Server) {
       async ({
         playerId,
         cardNumbers,
+        gameType,
       }: {
         playerId?: string | number;
         cardNumbers?: number[];
+        gameType?: "90" | "75";
       }) => {
         try {
           const parsedPlayerId = Number(playerId);

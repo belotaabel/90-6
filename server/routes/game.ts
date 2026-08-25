@@ -1,9 +1,10 @@
 import type { RequestHandler } from "express";
 import { getActiveGame, getCardCatalog } from "../db";
 
-export const handleCardCatalog: RequestHandler = async (_req, res) => {
+export const handleCardCatalog: RequestHandler = async (req, res) => {
   try {
-    const cards = await getCardCatalog();
+    const mode = req.query.mode === "75" ? "75" : "90";
+    const cards = await getCardCatalog(mode);
     return res.json(cards);
   } catch (error) {
     console.error("Unable to load bingo card catalog", error);

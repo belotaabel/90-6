@@ -4,12 +4,16 @@ export const db = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
   : null;
 
-export type BingoCardRecord = {
-  card_number: number;
-  rows: number[][];
-};
+export type GameType = "90" | "75";
+export type BingoCardRecord = { card_number: number; rows: number[][]; game_type?: GameType };
 
 const columnRanges = [[1, 18], [19, 36], [37, 54], [55, 72], [73, 90]] as const;
+const bingo75Ranges = [[1, 15], [16, 30], [31, 45], [46, 60], [61, 75]] as const;
+
+function build75Card(cardNumber: number): BingoCardRecord {
+  const rows = Array.from({ length: 5 }, (_, row) => bingo75Ranges.map(([min, max], col) => row === 2 && col === 2 ? 0 : min + ((cardNumber * 13 + row * 7 + col * 3) % (max - min + 1))));
+  return { card_number: cardNumber, rows, game_type: "75" };
+}
 
 function buildCard(cardNumber: number): BingoCardRecord {
   const usedByColumn = columnRanges.map(() => new Set<number>());
@@ -43,6 +47,7 @@ export async function initializeDatabase() {
     );
     CREATE TABLE IF NOT EXISTS games (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      game_type TEXT NOT NULL DEFAULT '90',
       status TEXT NOT NULL DEFAULT 'selecting' CHECK (status IN ('selecting', 'playing', 'finished')),
       prize_pool NUMERIC(12, 2) NOT NULL DEFAULT 0,
       called_numbers INTEGER[] NOT NULL DEFAULT '{}',
@@ -160,10 +165,13 @@ export async function initializeDatabase() {
     CREATE TABLE IF NOT EXISTS bingo_cards (
       card_number INTEGER PRIMARY KEY CHECK (card_number BETWEEN 1 AND 400),
       rows JSONB NOT NULL,
+      game_type TEXT NOT NULL DEFAULT '90',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_card_number_check;
-    ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_card_number_check CHECK (card_number BETWEEN 1 AND 400);
+    ALTER TABLE bingo_cards ADD COLUMN IF NOT EXISTS game_type TEXT NOT NULL DEFAULT '90';
+    ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_card_number_check;
+    ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_card_number_check CHECK (card_number BETWEEN 1 AND 800);
     INSERT INTO bingo_cards (card_number, rows)
     SELECT source.card_number, source.rows
     FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB)
@@ -172,7 +180,10 @@ export async function initializeDatabase() {
     SELECT 'selecting'
     WHERE NOT EXISTS (SELECT 1 FROM games WHERE status IN ('selecting', 'playing'));
   `;
-  const cardRows = JSON.stringify(Array.from({ length: 400 }, (_, index) => buildCard(index + 1)));
+  const cardRows = JSON.stringify([
+    ...Array.from({ length: 400 }, (_, index) => buildCard(index + 1)),
+    ...Array.from({ length: 400 }, (_, index) => ({ ...build75Card(index + 1), card_number: index + 401 })),
+  ]);
   for (const statement of schemaSql.split(";").map((sql) => sql.trim()).filter(Boolean)) {
     await db.query(statement, statement.includes("$1") ? [cardRows] : []);
   }
@@ -292,11 +303,13 @@ export async function getTelegramProfile(telegramId: number) {
   return result.rows[0] ?? null;
 }
 
-export async function getCardCatalog() {
+export async function getCardCatalog(gameType: GameType = "90") {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const result = await db.query<BingoCardRecord>(
-    "SELECT card_number, rows FROM bingo_cards ORDER BY card_number",
+    "SELECT card_number, rows, game_type FROM bingo_cards WHERE game_type = $1 ORDER BY card_number",
+    [gameType],
   );
+  if (gameType === "75") result.rows.forEach((card) => { card.card_number -= 400; });
   return result.rows;
 }
 
