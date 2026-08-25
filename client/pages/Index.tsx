@@ -93,7 +93,7 @@ export default function Index() {
   const [called, setCalled] = useState<Set<number>>(new Set());
   const [currentBall, setCurrentBall] = useState<number | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
-  const [countdown, setCountdown] = useState<number | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(20);
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState("ካርዶች እየተጫኑ ነው...");
   const [panel, setPanel] = useState<"profile" | "wallet" | null>(null);
@@ -136,12 +136,16 @@ export default function Index() {
       .catch((e) => setNotice(e.message));
   }, [gameType]);
   useEffect(() => {
-    if (countdown === null || countdown <= 0) return;
+    if (playing || countdown === null || countdown <= 0) return;
     const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [countdown]);
   useEffect(() => {
     if (countdown === 0) {
+      if (screen !== "selection") {
+        setCountdown(20);
+        return;
+      }
       if (selected.length) {
         setPlaying(true);
         setCountdown(null);
@@ -241,8 +245,7 @@ export default function Index() {
           className="landing-start"
           onClick={() => {
             setScreen("selection");
-            setCountdown(20);
-            setNotice("ካርድዎን ይምረጡ። ጨዋታው በ20 ሰከንድ ይጀምራል።");
+            setNotice("ካርድዎን ይምረጡ። ቀሪው ጊዜ ሲያልቅ ጨዋታው ይጀምራል።");
           }}
         >
           ጨዋታ ጀምር <b>→</b>
@@ -256,7 +259,7 @@ export default function Index() {
         <header className="topbar">
           <button
             className="icon-button"
-            onClick={() => setPlaying(false)}
+            onClick={() => { setPlaying(false); setCountdown(20); }}
             aria-label="Back"
           >
             <ArrowLeft />
