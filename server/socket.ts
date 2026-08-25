@@ -1,5 +1,5 @@
 import type { Server } from "socket.io";
-import { callNextNumber, getActiveGame, persistSelectedCards, readGameState } from "./db";
+import { callNextNumber, claimGameWinners, getActiveGame, persistSelectedCards, readGameState } from "./db";
 
 type GameState = {
   gameId: string;
@@ -37,7 +37,10 @@ export function registerGameSockets(io: Server) {
     tickInProgress = true;
     try {
       const nextNumber = await callNextNumber(activeGameId);
-      if (nextNumber !== null) await broadcastState();
+      if (nextNumber !== null) {
+        await claimGameWinners(activeGameId);
+        await broadcastState();
+      }
     } catch (error) {
       console.error("Unable to advance bingo game", error);
     } finally {

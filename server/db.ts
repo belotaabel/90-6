@@ -342,6 +342,47 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
   }
 }
 
+export async function claimGameWinners(gameId: string) {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `SELECT g.called_numbers, g.prize_pool, gc.user_id, gc.card_number, bc.rows
+       FROM games g
+       JOIN game_cards gc ON gc.game_id = g.id
+       JOIN bingo_cards bc ON bc.card_number = gc.card_number
+       WHERE g.id = $1 AND g.status = 'playing'`,
+      [gameId],
+    );
+    const winners: Array<{ userId: number; cardNumber: number; rows: number[]; prizeAmount: number }> = [];
+    for (const row of result.rows) {
+      const called = new Set<number>((row.called_numbers ?? []) as number[]);
+      const winningRows = (row.rows as number[][])
+        .map((numbers, index) => numbers.filter((number) => number !== null && number !== 0).every((number) => called.has(number)) ? index + 1 : null)
+        .filter((index): index is number => index !== null);
+      if (winningRows.length < 2) continue;
+      const existing = await client.query("SELECT 1 FROM winners WHERE game_id = $1 AND user_id = $2 AND card_number = $3", [gameId, row.user_id, row.card_number]);
+      if (existing.rowCount) continue;
+      const prizeAmount = Number(row.prize_pool ?? 0);
+      await client.query(
+        `INSERT INTO winners (game_id, user_id, card_number, prize_amount, winning_rows)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [gameId, row.user_id, row.card_number, prizeAmount, winningRows],
+      );
+      winners.push({ userId: Number(row.user_id), cardNumber: Number(row.card_number), rows: winningRows, prizeAmount });
+    }
+    if (winners.length) await client.query("UPDATE games SET status = 'finished' WHERE id = $1", [gameId]);
+    await client.query("COMMIT");
+    return winners;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function readGameState(gameId: string) {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const result = await db.query(
