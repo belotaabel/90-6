@@ -311,9 +311,10 @@ export default function Index() {
               <p>የአሸናፊው ስም: <b>{user?.display_name}</b></p>
               <p>የአሸናፊ ካርዶች: <b>{winnerCardIds.join(", ")}</b></p>
               <p>የተዘጉ መስመሮች: <b>{winningRows.join(", ")}</b></p>
-              <div className="winner-card-preview">
+              {winnerCardIds.length <= 3 && <div className="winner-card-preview">
                 {winnerCardIds.map((id) => { const card = cards.find((item) => item.card_number === id); return card && <CardView key={id} card={card} selected called={called} onClick={() => undefined} />; })}
-              </div>
+              </div>}
+              {winnerCardIds.length > 3 && <small>ከ{winnerCardIds.length} አሸናፊዎች የተነሳ card previews አልታዩም።</small>}
               <small>አዲስ ጨዋታ በቅርቡ ይጀምራል...</small>
             </div>
           </>
