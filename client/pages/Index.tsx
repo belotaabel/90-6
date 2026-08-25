@@ -176,7 +176,7 @@ export default function Index() {
     setCountdown(5);
     setNotice("ጨዋታው ይጀምራል...");
   };
-  const winnerCardId = selected.find((id) => {
+  const winnerCardIds = selected.filter((id) => {
     const card = cards.find((item) => item.card_number === id);
     return (
       card?.rows.filter((row) =>
@@ -185,8 +185,9 @@ export default function Index() {
           .every((cell) => called.has(cell)),
       ).length ?? 0
     ) >= 2;
-  }) ?? null;
-  const winner = winnerCardId !== null;
+  });
+  const winnerCardId = winnerCardIds[0] ?? null;
+  const winner = winnerCardIds.length > 0;
   const winningRows =
     winnerCardId === null
       ? []
@@ -305,13 +306,13 @@ export default function Index() {
             </div>
             <div className="winner-modal" role="status">
               <div className="winner-badge">BINGO!</div>
-              <h2>አሸናፊ ተገኝቷል</h2>
-              <div className="winner-prize">{game?.prizeAmount ?? 0} ብር</div>
+              <h2>{winnerCardIds.length > 1 ? "አሸናፊዎች ተገኝተዋል" : "አሸናፊ ተገኝቷል"}</h2>
+              <div className="winner-prize">{((game?.prizeAmount ?? 0) / winnerCardIds.length).toFixed(2)} ብር / እያንዳንዱ</div>
               <p>የአሸናፊው ስም: <b>{user?.display_name}</b></p>
-              <p>የካርድ ቁጥር: <b>{winnerCardId}</b></p>
+              <p>የአሸናፊ ካርዶች: <b>{winnerCardIds.join(", ")}</b></p>
               <p>የተዘጉ መስመሮች: <b>{winningRows.join(", ")}</b></p>
               <div className="winner-card-preview">
-                {cards.find((item) => item.card_number === winnerCardId) && <CardView card={cards.find((item) => item.card_number === winnerCardId)!} selected called={called} onClick={() => undefined} />}
+                {winnerCardIds.map((id) => { const card = cards.find((item) => item.card_number === id); return card && <CardView key={id} card={card} selected called={called} onClick={() => undefined} />; })}
               </div>
               <small>አዲስ ጨዋታ በቅርቡ ይጀምራል...</small>
             </div>
