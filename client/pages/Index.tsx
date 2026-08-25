@@ -78,7 +78,14 @@ export default function Index() {
   const [screen, setScreen] = useState<"landing" | "selection">("landing");
   const [user, setUser] = useState<User | null>(null);
   const [cards, setCards] = useState<Card[]>([]);
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selected, setSelected] = useState<number[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("neon-90-selected-cards") ?? "[]");
+      return Array.isArray(saved) ? saved.filter((id): id is number => Number.isInteger(id) && id >= 1 && id <= 400).slice(0, 2) : [];
+    } catch {
+      return [];
+    }
+  });
   const [called, setCalled] = useState<Set<number>>(new Set());
   const [currentBall, setCurrentBall] = useState<number | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
@@ -86,6 +93,9 @@ export default function Index() {
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState("ካርዶች እየተጫኑ ነው...");
   const [panel, setPanel] = useState<"profile" | "wallet" | null>(null);
+  useEffect(() => {
+    localStorage.setItem("neon-90-selected-cards", JSON.stringify(selected));
+  }, [selected]);
   const initData =
     window.Telegram?.WebApp?.initData ||
     new URLSearchParams(window.location.hash.replace(/^#/, "")).get(
