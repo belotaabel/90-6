@@ -176,6 +176,9 @@ export default function Index() {
     () => Array.from({ length: 400 }, (_, index) => index + 1),
     [],
   );
+  const cardForId = (id: number) =>
+    cards.find((card) => card.card_number === id) ??
+    (gameType === "75" ? cards.find((card) => card.card_number === id + 400) : undefined);
   const toggle = (id: number) =>
     setSelected((old) =>
       old.includes(id)
@@ -191,7 +194,7 @@ export default function Index() {
     setNotice("ጨዋታው ይጀምራል...");
   };
   const winnerCardIds = selected.filter((id) => {
-    const card = cards.find((item) => item.card_number === id);
+    const card = cardForId(id);
     return (
       card?.rows.filter((row) =>
         row
@@ -328,7 +331,7 @@ export default function Index() {
               <p>የአሸናፊ ካርዶች: <b>{winnerCardIds.join(", ")}</b></p>
               <p>የተዘጉ መስመሮች: <b>{winningRows.join(", ")}</b></p>
               {winnerCardIds.length <= 3 && <div className="winner-card-preview">
-                {winnerCardIds.map((id) => { const card = cards.find((item) => item.card_number === id); return card && <CardView key={id} card={card} selected called={called} onClick={() => undefined} />; })}
+                {winnerCardIds.map((id) => { const card = cardForId(id); return card && <CardView key={id} card={card} selected called={called} onClick={() => undefined} />; })}
               </div>}
               {winnerCardIds.length > 3 && <small>ከ{winnerCardIds.length} አሸናፊዎች የተነሳ card previews አልታዩም።</small>}
               <small>አዲስ ጨዋታ በቅርቡ ይጀምራል...</small>
@@ -412,7 +415,7 @@ export default function Index() {
         </h2>
         <div className="tickets">
           {selected.map((id) => {
-            const card = cards.find((item) => item.card_number === id);
+            const card = cardForId(id);
             return (
               card && (
                 <CardView
