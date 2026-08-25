@@ -325,17 +325,35 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      `DELETE FROM game_cards
-       WHERE game_id = $1 AND user_id = $2
-       AND NOT (card_number = ANY($3::int[]))`,
+    const validCards = await client.query(
+      "SELECT card_number FROM bingo_cards WHERE card_number = ANY($1::int[])",
+      [cardNumbers],
+    );
+    if (validCards.rowCount !== cardNumbers.length) throw new Error("One or more selected cards do not exist");
+    const occupied = await client.query(
+      "SELECT card_number FROM game_cards WHERE game_id = $1 AND card_number = ANY($2::int[]) AND user_id <> $3 FOR UPDATE",
+      [gameId, cardNumbers, userId],
+    );
+    if (occupied.rowCount) throw new Error("One or more selected cards are already taken");
+    const existing = await client.query(
+      "SELECT card_number FROM game_cards WHERE game_id = $1 AND user_id = $2 AND card_number = ANY($3::int[]) FOR UPDATE",
       [gameId, userId, cardNumbers],
     );
-    for (const cardNumber of cardNumbers) {
+    const newCards = cardNumbers.filter((card) => !existing.rows.some((row) => Number(row.card_number) === card));
+    if (newCards.length) {
+      const balance = await client.query("SELECT balance FROM balances WHERE user_id = $1 FOR UPDATE", [userId]);
+      const total = newCards.length * 10;
+      if (!balance.rowCount || Number(balance.rows[0].balance) < total) throw new Error("Insufficient balance");
+      await client.query("UPDATE balances SET balance = balance - $1, updated_at = NOW() WHERE user_id = $2", [total, userId]);
+      await client.query("INSERT INTO transactions (user_id, type, amount, status, external_reference) VALUES ($1, 'card_purchase', $2, 'approved', $3)", [userId, total, `game:${gameId}`]);
+    }
+    await client.query(
+      `DELETE FROM game_cards WHERE game_id = $1 AND user_id = $2 AND NOT (card_number = ANY($3::int[]))`,
+      [gameId, userId, cardNumbers],
+    );
+    for (const cardNumber of newCards) {
       await client.query(
-        `INSERT INTO game_cards (game_id, user_id, card_number)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (game_id, card_number) DO UPDATE SET user_id = EXCLUDED.user_id`,
+        "INSERT INTO game_cards (game_id, user_id, card_number) VALUES ($1, $2, $3)",
         [gameId, userId, cardNumber],
       );
     }
