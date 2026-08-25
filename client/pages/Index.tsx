@@ -60,14 +60,19 @@ function CardView({
         <span>✦ {gameType} BINGO</span>
         <b>#{card.card_number}</b>
       </header>
+      {gameType === "75" && (
+        <div className="ticket-columns" aria-hidden="true">
+          {['B', 'I', 'N', 'G', 'O'].map((letter) => <b key={letter}>{letter}</b>)}
+        </div>
+      )}
       <div className="ticket-grid">
         {card.rows.flatMap((row, rowIndex) =>
-          row.filter((number): number is number => number !== null && number !== 0).slice(0, 5).map((number, columnIndex) => (
+          row.map((number, columnIndex) => (
             <span
               key={`${rowIndex}-${columnIndex}`}
-              className={called.has(number) ? "marked" : ""}
+              className={number === 0 || (number !== null && called.has(number)) ? "marked" : ""}
             >
-              {number}
+              {number === 0 ? "FREE" : number}
             </span>
           )),
         )}

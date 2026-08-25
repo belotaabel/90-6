@@ -62,6 +62,7 @@ button:focus-visible { outline: 2px solid #7df4ff; outline-offset: 3px; }
 .ticket-card.pink { border-color: #de31e9; box-shadow: 0 0 13px #d41eea, inset 0 0 20px #571471; }
 .ticket-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; color: #ffe55e; font-size: 17px; font-weight: 700; }
 .ticket-title b { color: #5cefff; font-size: 21px; }
+.ticket-columns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-bottom: 3px; color: #ffe55e; text-align: center; font-size: 15px; }
 .ticket-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
 .ticket-grid span { display: grid; min-height: 50px; place-items: center; border-radius: 6px; background: #0c1649cc; font-size: 16px; }
 .ticket-grid span.marked { color: #03122c; background: linear-gradient(#52f1ff, #1268e9); box-shadow: 0 0 13px #1adfff; }
