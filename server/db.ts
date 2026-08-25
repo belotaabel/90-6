@@ -173,10 +173,10 @@ export async function initializeDatabase() {
     ALTER TABLE bingo_cards ADD COLUMN IF NOT EXISTS game_type TEXT NOT NULL DEFAULT '90';
     ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_card_number_check;
     ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_card_number_check CHECK (card_number BETWEEN 1 AND 800);
-    INSERT INTO bingo_cards (card_number, rows)
-    SELECT source.card_number, source.rows
-    FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB)
-    ON CONFLICT (card_number) DO NOTHING;
+    INSERT INTO bingo_cards (card_number, rows, game_type)
+    SELECT source.card_number, source.rows, source.game_type
+    FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB, game_type TEXT)
+    ON CONFLICT (card_number) DO UPDATE SET rows = EXCLUDED.rows, game_type = EXCLUDED.game_type;
     INSERT INTO games (status)
     SELECT 'selecting'
     WHERE NOT EXISTS (SELECT 1 FROM games WHERE status IN ('selecting', 'playing'));
@@ -363,7 +363,7 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
       "SELECT card_number FROM game_cards WHERE game_id = $1 AND user_id = $2 AND card_number = ANY($3::int[]) FOR UPDATE",
       [gameId, userId, storedCards],
     );
-    const newCards = cardNumbers.filter((card) => !existing.rows.some((row) => Number(row.card_number) === card));
+    const newCards = storedCards.filter((card) => !existing.rows.some((row) => Number(row.card_number) === card));
     if (newCards.length) {
       const balance = await client.query("SELECT balance FROM balances WHERE user_id = $1 FOR UPDATE", [userId]);
       const total = newCards.length * 10;
