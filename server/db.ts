@@ -293,18 +293,31 @@ export async function getCardCatalog() {
 
 export async function getActiveGame() {
   if (!db) throw new Error("DATABASE_URL is not configured");
-  const result = await db.query(
-    `SELECT id, status, prize_pool, called_numbers, current_number
-     FROM games
-     WHERE status IN ('selecting', 'playing')
-     ORDER BY created_at ASC
-     LIMIT 1`,
-  );
-  if (result.rowCount) return result.rows[0];
-  const created = await db.query(
-    "INSERT INTO games (status) VALUES ('selecting') RETURNING id, status, prize_pool, called_numbers, current_number",
-  );
-  return created.rows[0];
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [90210]);
+    const result = await client.query(
+      `SELECT id, status, prize_pool, called_numbers, current_number
+       FROM games
+       WHERE status IN ('selecting', 'playing')
+       ORDER BY created_at ASC
+       LIMIT 1
+       FOR UPDATE`,
+    );
+    const game = result.rowCount
+      ? result.rows[0]
+      : (await client.query(
+          "INSERT INTO games (status) VALUES ('selecting') RETURNING id, status, prize_pool, called_numbers, current_number",
+        )).rows[0];
+    await client.query("COMMIT");
+    return game;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function persistSelectedCards(gameId: string, userId: number, cardNumbers: number[]) {
