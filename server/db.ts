@@ -396,17 +396,19 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
   }
 }
 
-export async function advanceSelectingGame() {
+export async function advanceSelectingGame(gameType?: GameType) {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const result = await db.query(
     `SELECT g.id, COUNT(gc.card_number)::int AS card_count
      FROM games g
      LEFT JOIN game_cards gc ON gc.game_id = g.id
      WHERE g.status = 'selecting'
+       AND ($1::text IS NULL OR g.game_type = $1)
      GROUP BY g.id, g.created_at
      HAVING NOW() - g.created_at >= INTERVAL '20 seconds'
      ORDER BY g.created_at ASC
      LIMIT 1`,
+    [gameType ?? null],
   );
   if (!result.rowCount) return null;
   const gameId = String(result.rows[0].id);

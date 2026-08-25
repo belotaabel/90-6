@@ -98,8 +98,21 @@ export default function Index() {
   const [notice, setNotice] = useState("ካርዶች እየተጫኑ ነው...");
   const [panel, setPanel] = useState<"profile" | "wallet" | null>(null);
   useEffect(() => {
-    localStorage.setItem("neon-90-selected-cards", JSON.stringify(selected));
-  }, [selected]);
+    const key = `neon-${gameType}-selected-cards`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
+      setSelected(
+        Array.isArray(saved)
+          ? saved.filter((id): id is number => Number.isInteger(id) && id >= 1 && id <= 400).slice(0, 2)
+          : [],
+      );
+    } catch {
+      setSelected([]);
+    }
+  }, [gameType]);
+  useEffect(() => {
+    localStorage.setItem(`neon-${gameType}-selected-cards`, JSON.stringify(selected));
+  }, [selected, gameType]);
   const initData =
     window.Telegram?.WebApp?.initData ||
     new URLSearchParams(window.location.hash.replace(/^#/, "")).get(
@@ -139,7 +152,7 @@ export default function Index() {
     if (playing || countdown === null || countdown <= 0) return;
     const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
     return () => window.clearTimeout(timer);
-  }, [countdown]);
+  }, [countdown, playing]);
   useEffect(() => {
     if (countdown === 0) {
       if (screen !== "selection") {
