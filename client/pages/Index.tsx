@@ -222,6 +222,20 @@ export default function Index() {
   });
   const winnerCardId = winnerCardIds[0] ?? null;
   const winner = winnerCardIds.length > 0;
+  useEffect(() => {
+    if (!winner || !playing) return;
+    const resetTimer = window.setTimeout(() => {
+      setPlaying(false);
+      setScreen("selection");
+      setGame(null);
+      setCalled(new Set());
+      setCurrentBall(null);
+      setSelected([]);
+      setCountdown(20);
+      setNotice("አዲስ ጨዋታ ለመምረጥ ካርድዎን ይምረጡ።");
+    }, 5000);
+    return () => window.clearTimeout(resetTimer);
+  }, [winner, playing]);
   const winningRows =
     winnerCardId === null
       ? []
