@@ -355,7 +355,7 @@ export async function claimGameWinners(gameId: string) {
        WHERE g.id = $1 AND g.status = 'playing'`,
       [gameId],
     );
-    const winners: Array<{ userId: number; cardNumber: number; rows: number[]; prizeAmount: number }> = [];
+    const candidates: Array<{ userId: number; cardNumber: number; rows: number[] }> = [];
     for (const row of result.rows) {
       const called = new Set<number>((row.called_numbers ?? []) as number[]);
       const winningRows = (row.rows as number[][])
@@ -363,14 +363,17 @@ export async function claimGameWinners(gameId: string) {
         .filter((index): index is number => index !== null);
       if (winningRows.length < 2) continue;
       const existing = await client.query("SELECT 1 FROM winners WHERE game_id = $1 AND user_id = $2 AND card_number = $3", [gameId, row.user_id, row.card_number]);
-      if (existing.rowCount) continue;
-      const prizeAmount = Number(row.prize_pool ?? 0);
+      if (!existing.rowCount) candidates.push({ userId: Number(row.user_id), cardNumber: Number(row.card_number), rows: winningRows });
+    }
+    const winners: Array<{ userId: number; cardNumber: number; rows: number[]; prizeAmount: number }> = [];
+    const prizeAmount = candidates.length ? Number(result.rows[0]?.prize_pool ?? 0) / candidates.length : 0;
+    for (const candidate of candidates) {
       await client.query(
         `INSERT INTO winners (game_id, user_id, card_number, prize_amount, winning_rows)
          VALUES ($1, $2, $3, $4, $5)`,
-        [gameId, row.user_id, row.card_number, prizeAmount, winningRows],
+        [gameId, candidate.userId, candidate.cardNumber, prizeAmount, candidate.rows],
       );
-      winners.push({ userId: Number(row.user_id), cardNumber: Number(row.card_number), rows: winningRows, prizeAmount });
+      winners.push({ ...candidate, prizeAmount });
     }
     if (winners.length) await client.query("UPDATE games SET status = 'finished' WHERE id = $1", [gameId]);
     await client.query("COMMIT");
