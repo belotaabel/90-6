@@ -359,8 +359,7 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
     }
     await client.query(
       `UPDATE games
-       SET prize_pool = (SELECT COUNT(*) * 10 * 0.8 FROM game_cards WHERE game_id = $1),
-           status = 'playing'
+       SET prize_pool = (SELECT COUNT(*) * 10 * 0.8 FROM game_cards WHERE game_id = $1)
        WHERE id = $1 AND status = 'selecting'`,
       [gameId],
     );
@@ -371,6 +370,28 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
   } finally {
     client.release();
   }
+}
+
+export async function advanceSelectingGame() {
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const result = await db.query(
+    `SELECT g.id, COUNT(gc.card_number)::int AS card_count
+     FROM games g
+     LEFT JOIN game_cards gc ON gc.game_id = g.id
+     WHERE g.status = 'selecting'
+     GROUP BY g.id, g.created_at
+     HAVING NOW() - g.created_at >= INTERVAL '20 seconds'
+     ORDER BY g.created_at ASC
+     LIMIT 1`,
+  );
+  if (!result.rowCount) return null;
+  const gameId = String(result.rows[0].id);
+  if (Number(result.rows[0].card_count) > 0) {
+    await db.query("UPDATE games SET status = 'playing' WHERE id = $1 AND status = 'selecting'", [gameId]);
+    return { gameId, started: true };
+  }
+  await db.query("UPDATE games SET created_at = NOW() WHERE id = $1 AND status = 'selecting'", [gameId]);
+  return { gameId, started: false };
 }
 
 export async function claimGameWinners(gameId: string) {

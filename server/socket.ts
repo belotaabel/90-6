@@ -1,5 +1,5 @@
 import type { Server } from "socket.io";
-import { callNextNumber, claimGameWinners, getActiveGame, persistSelectedCards, readGameState } from "./db";
+import { advanceSelectingGame, callNextNumber, claimGameWinners, getActiveGame, persistSelectedCards, readGameState } from "./db";
 
 type GameState = {
   gameId: string;
@@ -33,9 +33,14 @@ export function registerGameSockets(io: Server) {
   };
 
   const timer = setInterval(async () => {
-    if (!activeGameId || tickInProgress) return;
+    if (tickInProgress) return;
     tickInProgress = true;
     try {
+      const transition = await advanceSelectingGame();
+      if (transition?.started && transition.gameId === activeGameId) await broadcastState();
+      if (!activeGameId) return;
+      const activeState = await readGameState(activeGameId);
+      if (activeState?.status !== "playing") return;
       const nextNumber = await callNextNumber(activeGameId);
       if (nextNumber !== null) {
         await claimGameWinners(activeGameId);
