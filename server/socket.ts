@@ -1,5 +1,5 @@
 import type { Server } from "socket.io";
-import { advanceSelectingGame, callNextNumber, claimGameWinners, getActiveGame, persistSelectedCards, readGameState } from "./db";
+import { advanceSelectingGame, callNextNumber, claimGameWinners, getActiveGame, persistSelectedCards, readGameState, type GameType } from "./db";
 
 type GameState = {
   gameId: string;
@@ -23,6 +23,7 @@ function toGameState(row: any): GameState {
 
 export function registerGameSockets(io: Server) {
   let activeGameId: string | null = null;
+  let activeGameType: GameType = "90";
   let tickInProgress = false;
 
   const broadcastState = async () => {
@@ -41,9 +42,9 @@ export function registerGameSockets(io: Server) {
       if (!activeGameId) return;
       const activeState = await readGameState(activeGameId);
       if (activeState?.status !== "playing") return;
-      const nextNumber = await callNextNumber(activeGameId);
+      const nextNumber = await callNextNumber(activeGameId, activeGameType);
       if (nextNumber !== null) {
-        await claimGameWinners(activeGameId);
+        await claimGameWinners(activeGameId, activeGameType);
         await broadcastState();
       }
     } catch (error) {
@@ -78,13 +79,15 @@ export function registerGameSockets(io: Server) {
             socket.emit("game:error", { message: "Select at least one bingo card before joining." });
             return;
           }
-          const game = await getActiveGame();
+          const mode: GameType = gameType === "75" ? "75" : "90";
+          const game = await getActiveGame(mode);
+          activeGameType = mode;
           activeGameId = String(game.id);
-          await persistSelectedCards(activeGameId, parsedPlayerId, cards);
+          await persistSelectedCards(activeGameId, parsedPlayerId, cards, mode);
           await socket.join(activeGameId);
           socket.data.gameId = activeGameId;
           socket.data.playerId = parsedPlayerId;
-          if (!(game.called_numbers ?? []).length) await callNextNumber(activeGameId);
+          if (!(game.called_numbers ?? []).length) await callNextNumber(activeGameId, mode);
           await broadcastState();
         } catch (error) {
           const joinError = error instanceof Error ? error : new Error(String(error));

@@ -313,7 +313,7 @@ export async function getCardCatalog(gameType: GameType = "90") {
   return result.rows;
 }
 
-export async function getActiveGame() {
+export async function getActiveGame(gameType: GameType = "90") {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const client = await db.connect();
   try {
@@ -322,15 +322,15 @@ export async function getActiveGame() {
     const result = await client.query(
       `SELECT id, status, prize_pool, called_numbers, current_number
        FROM games
-       WHERE status IN ('selecting', 'playing')
+       WHERE status IN ('selecting', 'playing') AND game_type = $1
        ORDER BY created_at ASC
        LIMIT 1
-       FOR UPDATE`,
-    );
+       FOR UPDATE`, [gameType]);
     const game = result.rowCount
       ? result.rows[0]
       : (await client.query(
-          "INSERT INTO games (status) VALUES ('selecting') RETURNING id, status, prize_pool, called_numbers, current_number",
+          "INSERT INTO games (status, game_type) VALUES ('selecting', $1) RETURNING id, status, prize_pool, called_numbers, current_number, game_type",
+          [gameType],
         )).rows[0];
     await client.query("COMMIT");
     return game;
@@ -342,24 +342,25 @@ export async function getActiveGame() {
   }
 }
 
-export async function persistSelectedCards(gameId: string, userId: number, cardNumbers: number[]) {
+export async function persistSelectedCards(gameId: string, userId: number, cardNumbers: number[], gameType: GameType = "90") {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    const storedCards = gameType === "75" ? cardNumbers.map((n) => n + 400) : cardNumbers;
     const validCards = await client.query(
-      "SELECT card_number FROM bingo_cards WHERE card_number = ANY($1::int[])",
-      [cardNumbers],
+      "SELECT card_number FROM bingo_cards WHERE game_type = $1 AND card_number = ANY($2::int[])",
+      [gameType, storedCards],
     );
     if (validCards.rowCount !== cardNumbers.length) throw new Error("One or more selected cards do not exist");
     const occupied = await client.query(
       "SELECT card_number FROM game_cards WHERE game_id = $1 AND card_number = ANY($2::int[]) AND user_id <> $3 FOR UPDATE",
-      [gameId, cardNumbers, userId],
+      [gameId, storedCards, userId],
     );
     if (occupied.rowCount) throw new Error("One or more selected cards are already taken");
     const existing = await client.query(
       "SELECT card_number FROM game_cards WHERE game_id = $1 AND user_id = $2 AND card_number = ANY($3::int[]) FOR UPDATE",
-      [gameId, userId, cardNumbers],
+      [gameId, userId, storedCards],
     );
     const newCards = cardNumbers.filter((card) => !existing.rows.some((row) => Number(row.card_number) === card));
     if (newCards.length) {
@@ -371,7 +372,7 @@ export async function persistSelectedCards(gameId: string, userId: number, cardN
     }
     await client.query(
       `DELETE FROM game_cards WHERE game_id = $1 AND user_id = $2 AND NOT (card_number = ANY($3::int[]))`,
-      [gameId, userId, cardNumbers],
+      [gameId, userId, storedCards],
     );
     for (const cardNumber of newCards) {
       await client.query(
@@ -416,7 +417,7 @@ export async function advanceSelectingGame() {
   return { gameId, started: false };
 }
 
-export async function claimGameWinners(gameId: string) {
+export async function claimGameWinners(gameId: string, gameType: GameType = "90") {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const client = await db.connect();
   try {
@@ -425,17 +426,23 @@ export async function claimGameWinners(gameId: string) {
       `SELECT g.called_numbers, g.prize_pool, gc.user_id, gc.card_number, bc.rows
        FROM games g
        JOIN game_cards gc ON gc.game_id = g.id
-       JOIN bingo_cards bc ON bc.card_number = gc.card_number
+       JOIN bingo_cards bc ON bc.card_number = gc.card_number AND bc.game_type = g.game_type
        WHERE g.id = $1 AND g.status = 'playing'`,
       [gameId],
     );
     const candidates: Array<{ userId: number; cardNumber: number; rows: number[] }> = [];
     for (const row of result.rows) {
       const called = new Set<number>((row.called_numbers ?? []) as number[]);
-      const winningRows = (row.rows as number[][])
-        .map((numbers, index) => numbers.filter((number) => number !== null && number !== 0).every((number) => called.has(number)) ? index + 1 : null)
-        .filter((index): index is number => index !== null);
-      if (winningRows.length < 2) continue;
+      const grid = row.rows as number[][];
+      const complete = (values: number[]) => values.every((n) => n === 0 || called.has(n));
+      const winningRows = grid.map((numbers, index) => complete(numbers) ? index + 1 : null).filter((index): index is number => index !== null);
+      if (gameType === "75") {
+        const winningCols = grid[0].map((_, c) => complete(grid.map((r) => r[c])) ? c + 6 : null).filter((x): x is number => x !== null);
+        const diagonals = [complete(grid.map((r, i) => r[i])), complete(grid.map((r, i) => r[4 - i]))];
+        const corners = [grid[0][0], grid[0][4], grid[4][0], grid[4][4]].every((n) => called.has(n));
+        if (!winningRows.length && !winningCols.length && !diagonals.some(Boolean) && !corners) continue;
+        winningRows.push(...winningCols, ...(diagonals[0] ? [11] : []), ...(diagonals[1] ? [12] : []), ...(corners ? [13] : []));
+      } else if (winningRows.length < 2) continue;
       const existing = await client.query("SELECT 1 FROM winners WHERE game_id = $1 AND user_id = $2 AND card_number = $3", [gameId, row.user_id, row.card_number]);
       if (!existing.rowCount) candidates.push({ userId: Number(row.user_id), cardNumber: Number(row.card_number), rows: winningRows });
     }
@@ -474,7 +481,7 @@ export async function readGameState(gameId: string) {
   return result.rows[0];
 }
 
-export async function callNextNumber(gameId: string) {
+export async function callNextNumber(gameId: string, gameType: GameType = "90") {
   if (!db) throw new Error("DATABASE_URL is not configured");
   const client = await db.connect();
   try {
@@ -488,7 +495,7 @@ export async function callNextNumber(gameId: string) {
       return null;
     }
     const calledNumbers = (gameResult.rows[0].called_numbers ?? []) as number[];
-    const remaining = Array.from({ length: 90 }, (_, index) => index + 1).filter((number) => !calledNumbers.includes(number));
+    const remaining = Array.from({ length: gameType === "75" ? 75 : 90 }, (_, index) => index + 1).filter((number) => !calledNumbers.includes(number));
     if (!remaining.length) {
       await client.query("UPDATE games SET status = 'finished' WHERE id = $1", [gameId]);
       await client.query("COMMIT");
