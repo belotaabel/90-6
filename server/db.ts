@@ -54,6 +54,7 @@ export async function initializeDatabase() {
       current_number INTEGER,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE games ADD COLUMN IF NOT EXISTS game_type TEXT NOT NULL DEFAULT '90';
     CREATE TABLE IF NOT EXISTS game_cards (
       id BIGSERIAL PRIMARY KEY,
       game_id UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
