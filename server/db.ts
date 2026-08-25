@@ -55,6 +55,9 @@ export async function initializeDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE games ADD COLUMN IF NOT EXISTS game_type TEXT NOT NULL DEFAULT '90';
+    ALTER TABLE games DROP CONSTRAINT IF EXISTS games_game_type_check;
+    ALTER TABLE games ADD CONSTRAINT games_game_type_check CHECK (game_type IN ('90', '75'));
+    CREATE INDEX IF NOT EXISTS games_active_type_idx ON games(game_type, status, created_at);
     CREATE TABLE IF NOT EXISTS game_cards (
       id BIGSERIAL PRIMARY KEY,
       game_id UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
@@ -173,6 +176,11 @@ export async function initializeDatabase() {
     ALTER TABLE bingo_cards ADD COLUMN IF NOT EXISTS game_type TEXT NOT NULL DEFAULT '90';
     ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_card_number_check;
     ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_card_number_check CHECK (card_number BETWEEN 1 AND 800);
+    ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_game_type_check;
+    ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_game_type_check CHECK (game_type IN ('90', '75'));
+    CREATE INDEX IF NOT EXISTS bingo_cards_game_type_idx ON bingo_cards(game_type, card_number);
+    ALTER TABLE winners DROP CONSTRAINT IF EXISTS winners_game_card_unique;
+    ALTER TABLE winners ADD CONSTRAINT winners_game_card_unique UNIQUE (game_id, user_id, card_number);
     INSERT INTO bingo_cards (card_number, rows, game_type)
     SELECT source.card_number, source.rows, COALESCE(source.game_type, '90')
     FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB, game_type TEXT)
