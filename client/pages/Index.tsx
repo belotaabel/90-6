@@ -327,7 +327,12 @@ export default function Index() {
           <p>የአሁኑ ቁጥር</p>
           <div className="orb">{currentBall ?? "—"}</div>
         </section>
-        <section className="number-board">
+        {gameType === "75" && (
+          <div className="number-board-columns" aria-hidden="true">
+            {['B', 'I', 'N', 'G', 'O'].map((letter) => <b key={letter}>{letter}</b>)}
+          </div>
+        )}
+        <section className={`number-board ${gameType === "75" ? "number-board-75" : ""}`}>
           {Array.from({ length: gameType === "75" ? 75 : 90 }, (_, i) => i + 1).map((n) => (
             <button key={n} className={called.has(n) ? "active" : ""}>
               {n}
@@ -336,7 +341,7 @@ export default function Index() {
         </section>
         <section className="tickets">
           {selected.map((id) => {
-            const card = cards.find((c) => c.card_number === id);
+            const card = cardForId(id);
             return (
               card && (
                 <CardView

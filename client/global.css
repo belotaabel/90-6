@@ -47,8 +47,10 @@ button:focus-visible { outline: 2px solid #7df4ff; outline-offset: 3px; }
 .draw p { margin: 0 0 8px; font-family: "Noto Sans Ethiopic", sans-serif; font-size: 17px; }
 .orb { display: grid; width: 116px; height: 116px; margin: auto; place-items: center; border: 4px solid #5de8ff; border-radius: 50%; background: radial-gradient(circle at 35% 25%, #76dfff, #4121bd 42%, #b100db 75%, #21106e); box-shadow: 0 0 10px #1ee6ff, 0 0 30px #6244ff, inset 0 0 22px #e253ff; font-size: 64px; font-weight: 800; }
 
-.number-board { display: grid; grid-template-columns: repeat(15, 1fr); gap: 8px; }
-.number-board button { aspect-ratio: 1.1; border: 1px solid #47377e; border-radius: 8px; background: linear-gradient(145deg, #252051, #0d0a2b); box-shadow: inset 0 0 7px #34236c; font-size: 17px; transition: transform .15s ease, box-shadow .15s ease; }
+.number-board-columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0 5px; color: #ffe55e; text-align: center; font-size: 15px; }
+.number-board { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 8px; width: 100%; overflow: hidden; }
+.number-board button { min-width: 0; aspect-ratio: 1.1; border: 1px solid #47377e; border-radius: 8px; background: linear-gradient(145deg, #252051, #0d0a2b); box-shadow: inset 0 0 7px #34236c; font-size: 17px; transition: transform .15s ease, box-shadow .15s ease; }
+.number-board-75 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .number-board button:hover { transform: translateY(-1px); }
 .number-board button:active { transform: scale(.93); }
 .number-board button.active { border-color: #63eaff; background: linear-gradient(145deg, #0ce7ff, #214cd5 55%, #a51fff); box-shadow: 0 0 14px #247eff, inset 0 0 12px #91f7ff; }
