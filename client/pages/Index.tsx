@@ -444,12 +444,9 @@ export default function Index() {
         {countdown !== null ? `ይጀምራል ${countdown}` : "ጨዋታ ጀምር"}
       </button>
       <nav className="bottom-nav">
-        <button onClick={() => setNotice("ወደ መነሻ ገጽ ተመልሰዋል።")}>
+        <button onClick={() => { setScreen("landing"); setCountdown(null); setSelected([]); setNotice(""); }}>
           <Home />
-          <span>Home</span>
-        </button>
-        <button className="home">
-          <Home />
+          <span>Lobby</span>
         </button>
         <button onClick={() => setPanel("wallet")}>
           <Wallet />
