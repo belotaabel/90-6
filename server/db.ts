@@ -9,19 +9,14 @@ export type BingoCardRecord = {
   rows: number[][];
 };
 
-const columnRanges = [[1, 9], [10, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79], [80, 90]] as const;
-const baseRowColumns = [[0, 1, 2, 3, 4], [3, 4, 5, 6, 7], [0, 1, 2, 7, 8]] as const;
+const columnRanges = [[1, 18], [19, 36], [37, 54], [55, 72], [73, 90]] as const;
 
 function buildCard(cardNumber: number): BingoCardRecord {
-  const shift = ((cardNumber - 1) * 2) % 9;
-  const rows = Array.from({ length: 3 }, (_, rowIndex) => {
-    const selectedColumns = new Set(baseRowColumns[rowIndex].map((column) => (column + shift) % 9));
-    return Array.from({ length: 9 }, (_, columnIndex) => {
-      if (!selectedColumns.has(columnIndex)) return 0;
-      const [minimum, maximum] = columnRanges[columnIndex];
-      return minimum + (((cardNumber - 1) * 11 + rowIndex * 3 + columnIndex * 7) % (maximum - minimum + 1));
-    });
-  });
+  const rows = Array.from({ length: 3 }, (_, rowIndex) =>
+    columnRanges.map(([minimum, maximum], columnIndex) =>
+      minimum + (((cardNumber - 1) * 11 + rowIndex * 17 + columnIndex * 7) % (maximum - minimum + 1)),
+    ),
+  );
   return { card_number: cardNumber, rows };
 }
 
@@ -163,7 +158,7 @@ export async function initializeDatabase() {
     INSERT INTO bingo_cards (card_number, rows)
     SELECT source.card_number, source.rows
     FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB)
-    ON CONFLICT (card_number) DO NOTHING;
+    ON CONFLICT (card_number) DO UPDATE SET rows = EXCLUDED.rows;
     INSERT INTO games (status)
     SELECT 'selecting'
     WHERE NOT EXISTS (SELECT 1 FROM games WHERE status IN ('selecting', 'playing'));
