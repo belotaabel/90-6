@@ -329,7 +329,7 @@ export default function Index() {
         </section>
         {gameType === "75" && (
           <div className="number-board-columns" aria-hidden="true">
-            {['B', 'I', 'N', 'G', 'O'].map((letter) => <b key={letter}>{letter}</b>)}
+            {['B', 'I', 'N', 'G', 'O'].map((letter) => <b key={letter} style={{ gridColumn: 'span 3' }}>{letter}</b>)}
           </div>
         )}
         <section className={`number-board ${gameType === "75" ? "number-board-75" : ""}`}>
