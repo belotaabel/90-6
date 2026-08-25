@@ -174,7 +174,7 @@ export async function initializeDatabase() {
     ALTER TABLE bingo_cards DROP CONSTRAINT IF EXISTS bingo_cards_card_number_check;
     ALTER TABLE bingo_cards ADD CONSTRAINT bingo_cards_card_number_check CHECK (card_number BETWEEN 1 AND 800);
     INSERT INTO bingo_cards (card_number, rows, game_type)
-    SELECT source.card_number, source.rows, source.game_type
+    SELECT source.card_number, source.rows, COALESCE(source.game_type, '90')
     FROM jsonb_to_recordset($1::jsonb) AS source(card_number INTEGER, rows JSONB, game_type TEXT)
     ON CONFLICT (card_number) DO UPDATE SET rows = EXCLUDED.rows, game_type = EXCLUDED.game_type;
     INSERT INTO games (status)
