@@ -12,10 +12,19 @@ export type BingoCardRecord = {
 const columnRanges = [[1, 18], [19, 36], [37, 54], [55, 72], [73, 90]] as const;
 
 function buildCard(cardNumber: number): BingoCardRecord {
+  const usedByColumn = columnRanges.map(() => new Set<number>());
   const rows = Array.from({ length: 3 }, (_, rowIndex) =>
-    columnRanges.map(([minimum, maximum], columnIndex) =>
-      minimum + (((cardNumber - 1) * 11 + rowIndex * 17 + columnIndex * 7) % (maximum - minimum + 1)),
-    ),
+    columnRanges.map(([minimum, maximum], columnIndex) => {
+      const rangeSize = maximum - minimum + 1;
+      let offset = ((cardNumber - 1) * 11 + rowIndex * 17 + columnIndex * 7) % rangeSize;
+      let number = minimum + offset;
+      while (usedByColumn[columnIndex].has(number)) {
+        offset = (offset + 1) % rangeSize;
+        number = minimum + offset;
+      }
+      usedByColumn[columnIndex].add(number);
+      return number;
+    }),
   );
   return { card_number: cardNumber, rows };
 }
