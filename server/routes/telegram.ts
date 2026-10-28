@@ -68,11 +68,15 @@ export const handleTelegramWebhook: RequestHandler = async (req, res) => {
   if (text === "/start" || (typeof text === "string" && text.startsWith("/start "))) {
     if (message.from?.id) {
       const name = [message.from.first_name, message.from.last_name].filter(Boolean).join(" ");
-      await registerTelegramUser({
-        telegramId: message.from.id,
-        username: message.from.username,
-        displayName: name || message.from.username || `Telegram User ${message.from.id}`,
-      });
+      try {
+        await registerTelegramUser({
+          telegramId: message.from.id,
+          username: message.from.username,
+          displayName: name || message.from.username || `Telegram User ${message.from.id}`,
+        });
+      } catch (error) {
+        console.error("Telegram /start user registration failed", error);
+      }
     }
     await sendTelegramMessage(token, chatId, {
       text: "እንኳን ወደ 90Bingo በደህና መጡ! ከታች ያለውን ምናሌ ይጠቀሙ።",
